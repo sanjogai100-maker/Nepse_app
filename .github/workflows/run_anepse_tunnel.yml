@@ -1,0 +1,65 @@
+name: Run Anepse Web + Cloudflare Tunnel
+
+on:
+  schedule:
+    - cron: '45 4 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'Hours to keep tunnel open (max 5.8)'
+        required: false
+        default: '5.5'
+
+concurrency:
+  group: anepse-tunnel-runner
+  cancel-in-progress: true
+
+jobs:
+  run-anepse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'backend/go.mod'
+          cache-dependency-path: 'backend/go.sum'
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          chmod +x /tmp/cloudflared
+
+      - name: Start Anepse backend + Cloudflare Tunnel
+        run: |
+          cd backend
+          WEB_DIR=../web SEED_DIR=seed PORT=8787 go run . > /tmp/anepse.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/api/v1/health > /dev/null; then
+              echo "Anepse backend is healthy!"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8787/api/v1/health || (cat /tmp/anepse.log && exit 1)
+
+          HOURS="${{ github.event.inputs.hours || '5.5' }}"
+          SECS=$(python3 -c "print(int(min(float('$HOURS'), 5.8) * 3600))")
+          echo "Opening Cloudflare Tunnel for ${SECS}s..."
+          /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8787 > /tmp/cf.log 2>&1 &
+          CF_PID=$!
+
+          for i in $(seq 1 45); do
+            URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
+            if [ -n "$URL" ]; then
+              echo "===================================================="
+              echo "ANEPSE_WEB_URL=$URL"
+              echo "===================================================="
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/cf.log
+          sleep "$SECS"
+          kill $CF_PID 2>/dev/null || true

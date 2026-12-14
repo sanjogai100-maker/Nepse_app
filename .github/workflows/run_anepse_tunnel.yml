@@ -31,7 +31,7 @@ jobs:
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
           chmod +x /tmp/cloudflared
 
-      - name: Start Anepse backend + Verified Tunnel
+      - name: Start Anepse backend + Cloudflare Tunnel
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
         run: |
@@ -54,42 +54,33 @@ jobs:
             exec timeout "$SECS" /tmp/cloudflared tunnel --no-autoupdate run --token "$CF_TOKEN"
           fi
 
-          for attempt in 1 2 3; do
-            echo "Cloudflare Quick Tunnel attempt $attempt/3..."
+          for attempt in 1 2 3 4 5; do
+            echo "Cloudflare Quick Tunnel attempt $attempt/5..."
             rm -f /tmp/cf.log
             /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8787 > /tmp/cf.log 2>&1 &
             CF_PID=$!
             URL=""
-            for i in $(seq 1 25); do
-              URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
-              if [ -n "$URL" ]; then
-                break
+            READY=""
+            for i in $(seq 1 40); do
+              [ -z "$URL" ] && URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
+              [ -z "$READY" ] && READY=$(grep -m1 "Registered tunnel connection" /tmp/cf.log || true)
+              if [ -n "$URL" ] && [ -n "$READY" ]; then
+                echo "===================================================="
+                echo "ANEPSE_WEB_URL=$URL"
+                echo "===================================================="
+                sleep "$SECS"
+                kill $CF_PID 2>/dev/null || true
+                exit 0
               fi
               if ! kill -0 $CF_PID 2>/dev/null; then
                 break
               fi
               sleep 1
             done
-
-            if [ -n "$URL" ]; then
-              echo "Verifying $URL/api/v1/health ..."
-              for j in $(seq 1 20); do
-                if curl -fsS "$URL/api/v1/health" > /dev/null 2>&1; then
-                  echo "===================================================="
-                  echo "ANEPSE_WEB_URL=$URL"
-                  echo "===================================================="
-                  sleep "$SECS"
-                  kill $CF_PID 2>/dev/null || true
-                  exit 0
-                fi
-                sleep 2
-              done
-              echo "Tunnel URL did not pass live health check:"
-            fi
             cat /tmp/cf.log
             kill $CF_PID 2>/dev/null || true
             sleep 10
           done
 
-          echo "Falling back to localhost.run..."
-          timeout "$SECS" ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:127.0.0.1:8787 nokey@localhost.run 2>&1 || true
+          echo "All Cloudflare Quick Tunnel attempts failed."
+          exit 1

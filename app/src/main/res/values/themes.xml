@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Anepse" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#EFEFEF</item>
+        <item name="android:statusBarColor">#093134</item>
+        <item name="android:navigationBarColor">#F1F2F4</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

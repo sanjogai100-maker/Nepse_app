@@ -1,0 +1,18 @@
+{
+  "name": "Anepse — NEPSE Market Terminal",
+  "short_name": "Anepse",
+  "description": "Account-free NEPSE market intelligence, charts, floorsheet, depth, scans, heatmap, and portfolio PWA.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#093134",
+  "theme_color": "#093134",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

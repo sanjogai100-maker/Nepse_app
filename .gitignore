@@ -1,0 +1,71 @@
+# ── Android / Gradle / Kotlin ──────────────────────────────────────────
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+*.apk
+*.apks
+*.aab
+*.hprof
+hs_err_pid*
+# NOTE: gradle/wrapper/gradle-wrapper.jar must be committed — do not add *.jar
+
+# ── IDE / editor / OS ──────────────────────────────────────────────────
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ── Secrets / signing — never commit ───────────────────────────────────
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+google-services.json
+
+# ── Release artifacts / backups ────────────────────────────────────────
+# Staged by `./gradlew release` (root build.gradle.kts) and build.sh
+release/
+backup_*.zip
+
+# ── Go backend ─────────────────────────────────────────────────────────
+# Runtime SQLite DB (DB_PATH env, default ./anepse.db) + WAL sidecars,
+# plus compiled binaries. See also backend/.gitignore.
+backend/anepse-backend
+backend/backend
+anepse.db
+*.db-shm
+*.db-wal
+backend/.cache/
+*.exe
+*.test
+*.out
+*.prof
+
+# ── Python (tools/) ────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ── Logs / temp ────────────────────────────────────────────────────────
+*.log
+*.tmp
+*.bak

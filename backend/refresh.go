@@ -66,8 +66,8 @@ func (s *server) refresh(ctx context.Context, date string) refreshResult {
 		h := s.fetchHome(ctx)
 		if len(h.LiveCompanyData) > 0 || len(h.Indices) > 0 {
 			res.Snapshot = true
-			if h.MarketStatus.Status != "" {
-				res.MarketStatus = h.MarketStatus.Status
+			if st, ok := h.MarketStatus["status"].(string); ok && st != "" {
+				res.MarketStatus = st
 			}
 			s.applyHomeFallback(h)
 			res.Securities = len(h.LiveCompanyData)
@@ -313,7 +313,7 @@ func isNepseLiveWindow() bool {
 	return hm >= 1055 && hm <= 1510
 }
 
-func (s *server) applyHomeFallback(h homeFeed) {
+func (s *server) applyHomeFallback(h rawHome) {
 	if s.db == nil {
 		return
 	}

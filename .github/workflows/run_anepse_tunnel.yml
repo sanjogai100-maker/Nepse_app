@@ -25,7 +25,7 @@ jobs:
       - name: Start Anepse backend & Cloudflare Quick Tunnel
         run: |
           cd backend
-          nohup go run . > /tmp/anepse.log 2>&1 &
+          PORT=8080 nohup go run . > /tmp/anepse.log 2>&1 &
           BACKEND_PID=$!
 
           echo "Waiting for Anepse backend on :8080..."

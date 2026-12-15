@@ -22,7 +22,7 @@ jobs:
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
           chmod +x /tmp/cloudflared
 
-      - name: Start Anepse backend & Cloudflare Quick Tunnel
+      - name: Start Anepse backend & Tunnel
         run: |
           cd backend
           PORT=8080 nohup go run . > /tmp/anepse.log 2>&1 &
@@ -46,13 +46,13 @@ jobs:
           fi
 
           URL=""
-          for attempt in 1 2 3 4 5; do
-            echo "Cloudflare Quick Tunnel attempt $attempt/5..."
+          for attempt in 1 2 3; do
+            echo "Cloudflare Quick Tunnel attempt $attempt/3..."
             pkill -f "/tmp/cloudflared" || true
             rm -f /tmp/cf.log
             nohup /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > /tmp/cf.log 2>&1 &
 
-            for i in $(seq 1 30); do
+            for i in $(seq 1 20); do
               if [ -z "$URL" ]; then
                 URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
               fi
@@ -66,12 +66,27 @@ jobs:
               break
             fi
             URL=""
-            sleep 3
+            sleep 2
           done
 
           if [ -z "$URL" ]; then
-            echo "Failed to establish Cloudflare Quick Tunnel. Logs:"
+            echo "Cloudflare rate-limited (429). Falling back to Pinggy tunnel..."
+            pkill -f "/tmp/cloudflared" || true
+            rm -f /tmp/pinggy.log
+            nohup ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -p 443 -R0:127.0.0.1:8080 a.pinggy.io > /tmp/pinggy.log 2>&1 < /dev/null &
+            for i in $(seq 1 20); do
+              URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.a\.pinggy\.(link|io)' /tmp/pinggy.log | head -n 1 || true)
+              if [ -n "$URL" ]; then
+                break
+              fi
+              sleep 2
+            done
+          fi
+
+          if [ -z "$URL" ]; then
+            echo "Failed to establish tunnel. Logs:"
             cat /tmp/cf.log || true
+            cat /tmp/pinggy.log || true
             exit 1
           fi
 

@@ -54,13 +54,27 @@ func (s *server) refresh(ctx context.Context, date string) refreshResult {
 		res.DailyStats = len(snap.DailyStats)
 		res.Securities = len(snap.Securities)
 		s.applyLiveSnapshot(snap)
-		// Count indices we actually stored.
 		if snap.NepseIndex != nil {
 			res.Indices++
 		}
 		res.Indices += len(snap.Sectors)
-	} else if err != nil {
-		res.Error = err.Error()
+	} else {
+		if err != nil {
+			res.Error = err.Error()
+		}
+		// Fallback to public aggregator home feed when direct NEPSE blocks cloud IPs.
+		h := s.fetchHome(ctx)
+		if len(h.LiveCompanyData) > 0 || len(h.Indices) > 0 {
+			res.Snapshot = true
+			if h.MarketStatus.Status != "" {
+				res.MarketStatus = h.MarketStatus.Status
+			}
+			s.applyHomeFallback(h)
+			res.Securities = len(h.LiveCompanyData)
+			res.Indices = len(h.Indices) + len(h.SubIndices)
+			res.Note = "direct NEPSE unreachable; updated quotes from sharehub fallback"
+			res.Error = ""
+		}
 	}
 
 	// 2. Floorsheet for the business date (incremental past our watermark).
@@ -100,6 +114,18 @@ func (s *server) refresh(ctx context.Context, date string) refreshResult {
 		}
 	}
 	res.OK = res.Error == ""
+	if s.db != nil {
+		if b, merr := json.Marshal(map[string]any{
+			"time":           time.Now().UTC().Format(time.RFC3339),
+			"ok":             res.OK,
+			"marketStatus":   res.MarketStatus,
+			"tradesInserted": res.TradesInserted,
+			"note":           res.Note,
+			"error":          res.Error,
+		}); merr == nil {
+			_ = s.db.metaSet("last_refresh", string(b))
+		}
+	}
 	if res.Snapshot || res.TradesInserted > 0 {
 		payload, _ := json.Marshal(map[string]any{
 			"type": "quotes", "time": time.Now().UTC().Format(time.RFC3339),
@@ -277,29 +303,73 @@ func (s *server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 // startRefreshLoop runs refreshes on a ticker when REFRESH_MINUTES > 0.
+func isNepseLiveWindow() bool {
+	now := time.Now().In(nepalLocation())
+	wd := now.Weekday()
+	if wd == time.Friday || wd == time.Saturday {
+		return false
+	}
+	hm := now.Hour()*100 + now.Minute()
+	return hm >= 1055 && hm <= 1510
+}
+
+func (s *server) applyHomeFallback(h homeFeed) {
+	if s.db == nil {
+		return
+	}
+	if b, err := json.Marshal(h.MarketStatus); err == nil {
+		_ = s.db.metaSet("market_status", string(b))
+	}
+	var idxs []IndexItem
+	for _, it := range h.Indices {
+		it.Sub = false
+		idxs = append(idxs, it)
+	}
+	for _, it := range h.SubIndices {
+		it.Sub = true
+		idxs = append(idxs, it)
+	}
+	if len(idxs) > 0 {
+		_ = s.db.upsertIndices(idxs)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, st := range s.mergedStocks(h) {
+		_, _ = s.db.db.Exec(`INSERT INTO stocks(symbol,name,sector,ltp,previous_close,change,change_pct,open,high,low,volume,turnover,transactions,source,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'sharehub-live', ?)
+			ON CONFLICT(symbol) DO UPDATE SET
+			  ltp=excluded.ltp, previous_close=excluded.previous_close, change=excluded.change,
+			  change_pct=excluded.change_pct, open=excluded.open, high=excluded.high, low=excluded.low,
+			  volume=excluded.volume, turnover=excluded.turnover, transactions=excluded.transactions,
+			  source='sharehub-live', updated_at=excluded.updated_at`,
+			st.Symbol, st.Name, st.Sector, st.LTP, st.PreviousClose, st.Change, st.ChangePercent,
+			st.Open, st.High, st.Low, st.Volume, st.Turnover, st.Transactions, now)
+	}
+}
+
 func (s *server) startRefreshLoop(minutes int) {
 	if minutes <= 0 || s.db == nil {
 		return
 	}
 	go func() {
-		// First pull shortly after boot so a fresh deploy is live fast,
-		// then on the ticker. Failures are logged, never fatal: the API
-		// keeps serving the last stored snapshot.
-		run := func() {
+		run := func() string {
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 			res := s.refresh(ctx, "")
 			cancel()
 			if res.Error != "" {
 				log.Printf("refresh: %s", res.Error)
 			} else {
-				log.Printf("refresh ok: date=%s trades=+%d symbols=%d", res.Date, res.TradesInserted, res.SymbolsUpdated)
+				log.Printf("refresh ok: status=%s date=%s trades=+%d symbols=%d", res.MarketStatus, res.Date, res.TradesInserted, res.SymbolsUpdated)
 			}
+			return strings.ToUpper(res.MarketStatus)
 		}
-		go run()
-		t := time.NewTicker(time.Duration(minutes) * time.Minute)
-		defer t.Stop()
-		for range t.C {
-			run()
+		status := run()
+		for {
+			wait := time.Duration(minutes) * time.Minute
+			if status == "OPEN" || isNepseLiveWindow() {
+				wait = 20 * time.Second
+			}
+			time.Sleep(wait)
+			status = run()
 		}
 	}()
 }

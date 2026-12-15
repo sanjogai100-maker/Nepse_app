@@ -173,6 +173,9 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		if v, ok := s.db.metaGet("market_status"); ok {
 			resp["marketStatus"] = json.RawMessage(v)
 		}
+		if v, ok := s.db.metaGet("last_refresh"); ok {
+			resp["lastRefresh"] = json.RawMessage(v)
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

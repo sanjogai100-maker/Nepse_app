@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#093134" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Anepse — NEPSE Market Terminal</title>
+  <title>Anepse</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,81 +15,14 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div id="app" class="app-shell">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand" id="brandHome" role="button" tabindex="0">
-          <img src="./icon.svg" alt="Anepse" class="brand-logo" />
-          <div>
-            <div class="brand-title">Anepse</div>
-            <div class="brand-sub" id="marketStatusPill">Connecting...</div>
-          </div>
-        </div>
-
-        <div class="topbar-search">
-          <input id="globalSearchInput" type="search" placeholder="Search symbol, company, sector..." autocomplete="off" />
-          <div id="searchDropdown" class="search-dropdown hidden"></div>
-        </div>
-
-        <div class="topbar-actions">
-          <button id="refreshBtn" class="icon-btn" title="Refresh from NEPSE">↻ Refresh</button>
-          <button id="settingsBtn" class="icon-btn" title="Backend & Settings">⚙</button>
-        </div>
-      </div>
-    </header>
-
-    <div class="layout-body">
-      <aside class="sidenav" id="sideNav">
-        <button class="nav-item active" data-tab="home"><span>🏠</span> Home</button>
-        <button class="nav-item" data-tab="markets"><span>📊</span> Markets</button>
-        <button class="nav-item" data-tab="services"><span>🧰</span> Services &amp; Tools</button>
-        <button class="nav-item" data-tab="heatmap"><span>🗺️</span> Heat Map</button>
-        <button class="nav-item" data-tab="portfolio"><span>💼</span> Portfolio</button>
-      </aside>
-
-      <main class="main-content" id="mainContent">
-        <div class="loading-box">Loading NEPSE snapshot...</div>
-      </main>
-    </div>
-
-    <nav class="bottomnav" id="bottomNav">
-      <button class="bnav-item active" data-tab="home"><span>🏠</span><small>Home</small></button>
-      <button class="bnav-item" data-tab="markets"><span>📊</span><small>Markets</small></button>
-      <button class="bnav-item" data-tab="services"><span>🧰</span><small>Tools</small></button>
-      <button class="bnav-item" data-tab="heatmap"><span>🗺️</span><small>HeatMap</small></button>
-      <button class="bnav-item" data-tab="portfolio"><span>💼</span><small>Portfolio</small></button>
-    </nav>
+  <div class="phone-frame" id="app">
+    <header class="anepse-topbar" id="topBar"></header>
+    <main class="screen-body" id="screenBody">
+      <div class="loading-box">Loading NEPSE...</div>
+    </main>
+    <nav class="android-bottomnav" id="bottomNav"></nav>
   </div>
-
-  <!-- Stock Detail Modal / Drawer -->
-  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" id="detailBackdrop"></div>
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <div id="detailHeaderTitle" class="modal-title">Stock Detail</div>
-        <div class="modal-header-actions">
-          <button id="detailWatchBtn" class="pill-btn">☆ Watch</button>
-          <button id="detailCloseBtn" class="icon-btn-dark">✕</button>
-        </div>
-      </div>
-      <div id="detailBody" class="modal-body"></div>
-    </div>
-  </div>
-
-  <!-- Settings Modal -->
-  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" id="settingsBackdrop"></div>
-    <div class="modal-sheet modal-sheet-sm">
-      <div class="modal-header">
-        <div class="modal-title">Backend &amp; App Settings</div>
-        <button id="settingsCloseBtn" class="icon-btn-dark">✕</button>
-      </div>
-      <div id="settingsBody" class="modal-body"></div>
-    </div>
-  </div>
-
   <div id="toast" class="toast hidden"></div>
-
   <script src="./app.js"></script>
 </body>
 </html>

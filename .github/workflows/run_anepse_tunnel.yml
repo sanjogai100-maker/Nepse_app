@@ -1,86 +1,88 @@
 name: Run Anepse Web + Cloudflare Tunnel
 
 on:
-  schedule:
-    - cron: '45 4 * * 1-5'
   workflow_dispatch:
-    inputs:
-      hours:
-        description: 'Hours to keep tunnel open (max 5.8)'
-        required: false
-        default: '5.5'
-
-concurrency:
-  group: anepse-tunnel-runner
-  cancel-in-progress: true
 
 jobs:
   run-anepse:
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          go-version-file: 'backend/go.mod'
-          cache-dependency-path: 'backend/go.sum'
+          go-version: '1.26.0'
 
       - name: Install cloudflared
         run: |
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
           chmod +x /tmp/cloudflared
 
-      - name: Start Anepse backend + Cloudflare Tunnel
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+      - name: Start Anepse backend & Cloudflare Quick Tunnel
         run: |
           cd backend
-          WEB_DIR=../web SEED_DIR=seed PORT=8787 go run . > /tmp/anepse.log 2>&1 &
+          nohup go run . > /tmp/anepse.log 2>&1 &
+          BACKEND_PID=$!
+
+          echo "Waiting for Anepse backend on :8080..."
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8787/api/v1/health > /dev/null 2>&1; then
+            if curl -fsS http://127.0.0.1:8080/api/v1/health > /tmp/health.json 2>/dev/null; then
               echo "Anepse backend is healthy!"
+              cat /tmp/health.json
+              echo ""
               break
             fi
-            sleep 1
+            sleep 2
           done
-          curl -fsS http://127.0.0.1:8787/api/v1/health || (cat /tmp/anepse.log && exit 1)
 
-          HOURS="${{ github.event.inputs.hours || '5.5' }}"
-          SECS=$(python3 -c "print(int(min(float('$HOURS'), 5.8) * 3600))")
-
-          if [ -n "$CF_TOKEN" ]; then
-            echo "Starting named Cloudflare Tunnel..."
-            exec timeout "$SECS" /tmp/cloudflared tunnel --no-autoupdate run --token "$CF_TOKEN"
+          if ! curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null 2>&1; then
+            echo "Backend failed to start. Logs:"
+            cat /tmp/anepse.log || true
+            exit 1
           fi
 
+          URL=""
           for attempt in 1 2 3 4 5; do
             echo "Cloudflare Quick Tunnel attempt $attempt/5..."
+            pkill -f "/tmp/cloudflared" || true
             rm -f /tmp/cf.log
-            /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8787 > /tmp/cf.log 2>&1 &
-            CF_PID=$!
-            URL=""
-            READY=""
-            for i in $(seq 1 40); do
-              [ -z "$URL" ] && URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
-              [ -z "$READY" ] && READY=$(grep -m1 "Registered tunnel connection" /tmp/cf.log || true)
-              if [ -n "$URL" ] && [ -n "$READY" ]; then
-                echo "===================================================="
-                echo "ANEPSE_WEB_URL=$URL"
-                echo "===================================================="
-                sleep "$SECS"
-                kill $CF_PID 2>/dev/null || true
-                exit 0
+            nohup /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > /tmp/cf.log 2>&1 &
+
+            for i in $(seq 1 30); do
+              if [ -z "$URL" ]; then
+                URL=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
               fi
-              if ! kill -0 $CF_PID 2>/dev/null; then
+              if [ -n "$URL" ] && grep -q "Registered tunnel connection" /tmp/cf.log 2>/dev/null; then
                 break
               fi
-              sleep 1
+              sleep 2
             done
-            cat /tmp/cf.log
-            kill $CF_PID 2>/dev/null || true
-            sleep 10
+
+            if [ -n "$URL" ] && grep -q "Registered tunnel connection" /tmp/cf.log 2>/dev/null; then
+              break
+            fi
+            URL=""
+            sleep 3
           done
 
-          echo "All Cloudflare Quick Tunnel attempts failed."
+          if [ -z "$URL" ]; then
+            echo "Failed to establish Cloudflare Quick Tunnel. Logs:"
+            cat /tmp/cf.log || true
+            exit 1
+          fi
+
+          echo "=========================================="
+          echo "ANEPSE LIVE WEB URL: $URL"
+          echo "=========================================="
+
+          while kill -0 "$BACKEND_PID" 2>/dev/null; do
+            sleep 30
+          done
+
+          echo "Backend process exited unexpectedly. Logs:"
+          cat /tmp/anepse.log || true
           exit 1
